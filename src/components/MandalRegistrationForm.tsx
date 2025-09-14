@@ -21,6 +21,7 @@ import {
   Upload
 } from 'lucide-react';
 import { GanpatiBappa } from './GanpatiBappa';
+import { supabase } from '@/lib/supabase';
 
 interface MandalRegistrationFormProps {
   onBack: () => void;
@@ -29,6 +30,7 @@ interface MandalRegistrationFormProps {
 
 interface FormData {
   name: string;
+  email: string;
   establishedYear: string;
   location: string;
   address: string;
@@ -50,6 +52,7 @@ export const MandalRegistrationForm: React.FC<MandalRegistrationFormProps> = ({
   const [currentStep, setCurrentStep] = useState(1);
   const [formData, setFormData] = useState<FormData>({
     name: '',
+    email: '',
     establishedYear: '',
     location: '',
     address: '',
@@ -73,9 +76,79 @@ export const MandalRegistrationForm: React.FC<MandalRegistrationFormProps> = ({
     }));
   };
 
+  // Validation functions
+  const validateStep = (step: number): boolean => {
+    switch (step) {
+      case 1:
+        if (!formData.name.trim()) {
+          alert('Please enter mandal name');
+          return false;
+        }
+        if (!formData.email) {
+          alert('Please enter email address');
+          return false;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+          alert('Please enter a valid email address');
+          return false;
+        }
+        if (!formData.establishedYear) {
+          alert('Please enter established year');
+          return false;
+        }
+        const currentYear = new Date().getFullYear();
+        if (isNaN(Number(formData.establishedYear)) || 
+            Number(formData.establishedYear) < 1800 || 
+            Number(formData.establishedYear) > currentYear) {
+          alert(`Please enter a valid year between 1800 and ${currentYear}`);
+          return false;
+        }
+        if (!formData.contactName.trim()) {
+          alert('Please enter contact person name');
+          return false;
+        }
+        if (!formData.contactPhone) {
+          alert('Please enter contact number');
+          return false;
+        }
+        if (!/^[0-9]{10}$/.test(formData.contactPhone)) {
+          alert('Please enter a valid 10-digit phone number');
+          return false;
+        }
+        return true;
+
+      case 2:
+        if (!formData.location.trim()) {
+          alert('Please enter location');
+          return false;
+        }
+        if (!formData.address.trim()) {
+          alert('Please enter address');
+          return false;
+        }
+        return true;
+
+      case 3:
+        // No validation needed for optional fields in step 3
+        return true;
+
+      case 4:
+        if (!formData.upiId.trim()) {
+          alert('Please enter UPI ID');
+          return false;
+        }
+        return true;
+
+      default:
+        return true;
+    }
+  };
+
   const handleNext = () => {
     if (currentStep < totalSteps) {
-      setCurrentStep(currentStep + 1);
+      if (validateStep(currentStep)) {
+        setCurrentStep(currentStep + 1);
+      }
     }
   };
 
@@ -87,10 +160,100 @@ export const MandalRegistrationForm: React.FC<MandalRegistrationFormProps> = ({
     }
   };
 
-  const handleSubmit = () => {
-    // Mock registration completion
-    console.log('Mandal registration:', formData);
-    onRegistrationComplete();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async () => {
+    setIsSubmitting(true);
+    
+    try {
+      // Save registration data to Supabase
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({
+          ...formData,
+          is_mandal: true,
+          updated_at: new Date().toISOString()
+        })
+        .eq('email', formData.email)
+        .select();
+      
+      if (error) {
+        console.error('Error saving mandal data:', error);
+        // Fallback to localStorage if Supabase fails
+        const mandals = JSON.parse(localStorage.getItem('mandals') || '[]');
+        localStorage.setItem('mandals', JSON.stringify([...mandals, formData]));
+      }
+      
+      // Send email notification
+      try {
+        const response = await fetch('/api/send-email', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            to: formData.email || 'admin@ganpatimandalapp.com',
+            subject: `Thank you for registering ${formData.name} with Ganpati Mandal App`,
+            text: `Dear ${formData.contactName || 'Valued Mandal Member'},
+
+Thank you for registering ${formData.name} with Ganpati Mandal App! We're thrilled to have you on board.
+
+Here are your registration details:
+- Mandal Name: ${formData.name}
+- Location: ${formData.location}
+- Contact: ${formData.contactName} (${formData.contactPhone})
+
+Our team will review your registration and get in touch with you shortly. In the meantime, feel free to explore our platform and let us know if you have any questions.
+
+Best regards,
+The Ganpati Mandal App Team`,
+            html: `
+              <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;">
+                <div style="text-align: center; margin-bottom: 20px;">
+                  <h1 style="color: #4CAF50;">Welcome to Ganpati Mandal App!</h1>
+                  <p>Thank you for registering your mandal with us.</p>
+                </div>
+                
+                <div style="background-color: #f9f9f9; padding: 15px; border-radius: 5px; margin-bottom: 20px;">
+                  <h2 style="color: #333; border-bottom: 1px solid #e0e0e0; padding-bottom: 10px;">Registration Details</h2>
+                  <p><strong>Mandal Name:</strong> ${formData.name}</p>
+                  <p><strong>Established Year:</strong> ${formData.establishedYear}</p>
+                  <p><strong>Location:</strong> ${formData.location}</p>
+                  <p><strong>Contact Person:</strong> ${formData.contactName}</p>
+                  <p><strong>Contact Number:</strong> ${formData.contactPhone}</p>
+                  ${formData.address ? `<p><strong>Address:</strong> ${formData.address}</p>` : ''}
+                  ${formData.description ? `<p><strong>Description:</strong> ${formData.description}</p>` : ''}
+                </div>
+                
+                <div style="margin-top: 20px; text-align: center; color: #666; font-size: 14px;">
+                  <p>Our team will review your registration and get in touch with you shortly.</p>
+                  <p>If you have any questions, please don't hesitate to contact us.</p>
+                  <p style="margin-top: 20px;">Best regards,<br>The Ganpati Mandal App Team</p>
+                </div>
+              </div>
+            `
+          }),
+        });
+
+        if (!response.ok) {
+          console.warn('Email notification could not be sent, but registration was successful');
+        } else {
+          console.log('Email sent successfully');
+        }
+      } catch (emailError) {
+        console.warn('Error sending email notification:', emailError);
+        // Continue with registration even if email fails
+      }
+      
+      // Complete registration
+      onRegistrationComplete();
+    } catch (error) {
+      console.error('Error during registration:', error);
+      // Show error message to user
+      alert('Registration failed. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const renderStep = () => {
@@ -120,6 +283,19 @@ export const MandalRegistrationForm: React.FC<MandalRegistrationFormProps> = ({
                 />
               </div>
 
+              <div className="space-y-2">
+                <Label htmlFor="email" className="text-foreground font-medium">Mandal Email *</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  placeholder="mandal@example.com"
+                  pattern="[^\s@]+@[^\s@]+\.[^\s@]+"
+                  value={formData.email}
+                  onChange={(e) => updateFormData('email', e.target.value)}
+                  className="glass border-primary/20"
+                />
+              </div>
+
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="establishedYear" className="text-foreground font-medium">Established Year *</Label>
@@ -127,6 +303,8 @@ export const MandalRegistrationForm: React.FC<MandalRegistrationFormProps> = ({
                     id="establishedYear"
                     type="number"
                     placeholder="1950"
+                    min="1800"
+                    max={new Date().getFullYear()}
                     value={formData.establishedYear}
                     onChange={(e) => updateFormData('establishedYear', e.target.value)}
                     className="glass border-primary/20"
@@ -138,9 +316,14 @@ export const MandalRegistrationForm: React.FC<MandalRegistrationFormProps> = ({
                   <Input
                     id="contactPhone"
                     type="tel"
-                    placeholder="+91 98765 43210"
+                    placeholder="9876543210"
+                    pattern="[0-9]{10}"
+                    maxLength={10}
                     value={formData.contactPhone}
-                    onChange={(e) => updateFormData('contactPhone', e.target.value)}
+                    onChange={(e) => {
+                      const value = e.target.value.replace(/\D/g, '').slice(0, 10);
+                      updateFormData('contactPhone', value);
+                    }}
                     className="glass border-primary/20"
                   />
                 </div>

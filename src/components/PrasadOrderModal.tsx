@@ -8,6 +8,7 @@ import { Separator } from './ui/separator';
 import { Plus, Minus, ShoppingCart, X, MapPin, Truck } from 'lucide-react';
 import { GanpatiBappa } from './GanpatiBappa';
 import { UpiQrModal } from './UpiQrModal';
+import { supabase } from '@/lib/supabase';
 
 interface PrasadItem {
   id: string;
@@ -32,7 +33,13 @@ interface Mandal {
 interface PrasadOrderModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onSubmit: (formData: {
+    phone: string;
+    deliveryAddress: string;
+    notes: string;
+  }) => Promise<void>;
   mandal: Mandal;
+  userPhone?: string;
   onPaymentComplete?: () => void;
 }
 
@@ -61,12 +68,20 @@ export const PrasadOrderModal: React.FC<PrasadOrderModalProps> = ({
   isOpen, 
   onClose, 
   mandal,
+  userPhone,
+  onSubmit,
   onPaymentComplete 
 }) => {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [includeDelivery, setIncludeDelivery] = useState(false);
   const [showUpiModal, setShowUpiModal] = useState(false);
   const [currentOrder, setCurrentOrder] = useState<any>(null);
+  const [formData, setFormData] = useState({
+    phone: userPhone || '',
+    deliveryAddress: '',
+    notes: ''
+  });
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const deliveryFee = 200;
 
@@ -133,17 +148,77 @@ export const PrasadOrderModal: React.FC<PrasadOrderModalProps> = ({
     setShowUpiModal(true);
   };
 
-  const handlePaymentComplete = () => {
-    // Mock payment completion
-    setCart([]);
-    setIncludeDelivery(false);
-    setShowUpiModal(false);
-    setCurrentOrder(null);
-    onClose();
+  const handlePaymentComplete = async () => {
+    try {
+      // Get current user
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      
+      if (userError || !user) {
+        console.error('Error getting user:', userError?.message || 'No user logged in');
+        return;
+      }
+      
+      console.log('Updating prasad order status for user:', user.id);
+      
+      // Update the has_ordered_prasad column for the current user
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({ 
+          has_ordered_prasad: true,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', user.id)
+        .select();
+
+      console.log('Update result:', { data, error });
+
+      if (error) {
+        console.error('Error updating prasad order status:', error);
+        // You might want to show an error toast here
+        return;
+      }
+
+      // Reset the UI state
+      setCart([]);
+      setIncludeDelivery(false);
+      setShowUpiModal(false);
+      setCurrentOrder(null);
+      
+      // Show success message
+      if (onPaymentComplete) {
+        onPaymentComplete();
+      }
+      
+      // Close the modal
+      onClose();
+    } catch (error) {
+      console.error('Error in payment completion:', error);
+      // You might want to show an error toast here
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.phone || !formData.deliveryAddress) {
+      return;
+    }
     
-    // Show success message
-    if (onPaymentComplete) {
-      onPaymentComplete();
+    setIsSubmitting(true);
+    try {
+      await onSubmit({
+        phone: formData.phone,
+        deliveryAddress: formData.deliveryAddress,
+        notes: formData.notes
+      });
+      
+      if (onPaymentComplete) {
+        onPaymentComplete();
+      }
+      onClose();
+    } catch (error) {
+      console.error('Error submitting order:', error);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
